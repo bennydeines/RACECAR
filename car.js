@@ -7,26 +7,31 @@
 
   const G = 9.81;
   const P = RC.CAR_PARAMS = {
-    vmax: 31,            // m/s Endgeschwindigkeit (Anzeige x3.6)
-    vrev: 9,             // Rückwärts
-    accel: 17,           // Beschleunigung bei 0
+    vmax: 31,            // m/s Endgeschwindigkeit
+    vrev: 9,
+    accel: 17,
     brake: 30,
-    drag: 0.0045,        // quadratisch
-    roll: 0.6,           // Rollwiderstand
-    offroadDrag: 0.9,    // linear, neben der Strecke
+    drag: 0.0045,
+    roll: 0.6,
+    offroadDrag: 0.9,
     curbDrag: 0.15,
-    gripLat: 2.05,       // max. Querbeschleunigung in g (Asphalt)
-    gripStiff: 9,        // wie schnell Querschlupf abgebaut wird
+    gripLat: 2.05,       // max. Querbeschleunigung in g
+    gripStiff: 9,
     offroadGrip: 0.72,
+    bankGrip: 2.0,       // Zusatz-Grip pro Querneigung (Steilkurven)
     wheelBase: 1.45,
-    steerLow: 0.62,      // rad bei Schritttempo
-    steerHigh: 0.09,     // rad bei vmax
-    steerSpeed: 7,       // Lenkgeschwindigkeit
+    steerLow: 0.62,
+    steerHigh: 0.09,
+    steerSpeed: 7,
     yawFollow: 11,
     jumpV: 6.2,
     jumpCooldown: 0.55,
     airYaw: 2.4,
-    radius: 1.05         // Kollisionsradius
+    boostTime: 1.1,      // s
+    boostVmax: 1.35,     // Faktor auf vmax
+    boostAccel: 14,
+    wallRestitution: 0.25,
+    radius: 1.05
   };
 
   class Car {
@@ -46,33 +51,26 @@
       this.z = T.pz[idx] + T.rz[idx] * lateral;
       this.heading = T.headingAt(idx);
       this.vx = 0; this.vz = 0; this.vy = 0;
-      this.yawRate = 0;
-      this.steer = 0;
-      this.throttle = 0;
-      this.braking = false;
-      this.grounded = true;
-      this.airTime = 0;
-      this.jumpCd = 0;
-      this.slip = 0;
-      this.speed = 0;
-      this.fwdSpeed = 0;
-      this.wheelSpin = 0;
-      this.offTimer = 0;
-      this.T.query(this.x, this.z, this.q);
-      this.y = this.q.y;
+      this.yawRate = 0; this.steer = 0; this.throttle = 0; this.braking = false;
+      this.grounded = true; this.airTime = 0; this.lastAir = 0; this.jumpCd = 0;
+      this.slip = 0; this.speed = 0; this.fwdSpeed = 0; this.wheelSpin = 0; this.offTimer = 0;
+      this.boostT = 0; this.boostCd = 0; this.wallT = 0;
+      T.query(this.x, this.z, this.q);
+      this.y = this.q.y; this.groundY = this.q.y; this.onRoad = true;
       this.idx = this.q.idx;
       this.lastSafe = idx;
-      this.lastSafeLat = lateral;
       this.wrongWay = 0;
-      // Visuelle Werte
+      this.lastSlopeVy = 0;
       this.pitch = 0; this.roll = 0; this.bodyPitch = 0; this.bodyRoll = 0; this.bounce = 0; this.bounceV = 0;
       this.events.length = 0;
     }
-    get T() { return this.track; }
 
     respawn() {
-      // etwas vor dem letzten sicheren Punkt, mittig
-      this.reset(this.lastSafe, 0);
+      // 6 m vor dem letzten sicheren Punkt zurück (nie in eine Rampe)
+      const T = this.track;
+      let i = (this.lastSafe - 6 + T.N) % T.N;
+      for (let k = 0; k < 30 && (T.pr[i] > 0 || T.pr[(i + 3) % T.N] > 0); k++) i = (i - 1 + T.N) % T.N;
+      this.reset(i, 0);
       this.events.push('respawn');
     }
 
@@ -87,71 +85,66 @@
       const q = this.q;
       const surfGrip = T.def.grip * (q.onRoad ? 1 : P.offroadGrip);
 
-      // Lenkung glätten
-      const steerTarget = inp.steer;
-      this.steer += (steerTarget - this.steer) * Math.min(1, P.steerSpeed * dt);
+      this.steer += (inp.steer - this.steer) * Math.min(1, P.steerSpeed * dt);
       this.throttle = inp.throttle;
       this.braking = false;
       this.jumpCd = Math.max(0, this.jumpCd - dt);
+      this.boostT = Math.max(0, this.boostT - dt);
+      this.boostCd = Math.max(0, this.boostCd - dt);
+      this.wallT = Math.max(0, this.wallT - dt);
+      const vmax = P.vmax * (this.boostT > 0 ? P.boostVmax : 1);
 
       if (this.grounded) {
-        // ---- Antrieb / Bremse ----
         let a = 0;
         if (inp.throttle > 0) {
           if (vf < -0.5) { a = P.brake; this.braking = true; }
-          else a = P.accel * Math.max(0, 1 - Math.max(0, vf) / P.vmax) + 2;
+          else a = P.accel * Math.max(0, 1 - Math.max(0, vf) / vmax) + 2;
         } else if (inp.throttle < 0) {
           if (vf > 0.5) { a = -P.brake; this.braking = true; }
           else a = -P.accel * 0.6 * Math.max(0, 1 - Math.max(0, -vf) / P.vrev);
         }
-        // Widerstände
+        if (this.boostT > 0 && vf > 0 && inp.throttle >= 0) a += P.boostAccel * Math.max(0, 1 - vf / vmax) + 3;
         let res = P.roll + P.drag * vf * vf;
         if (!q.onRoad) res += P.offroadDrag * Math.abs(vf);
         else if (q.onCurb) res += P.curbDrag * Math.abs(vf);
         if (Math.abs(vf) > 0.05) a -= Math.sign(vf) * res;
         else if (inp.throttle === 0) vf = 0;
-        // Hangabtrieb (Gradient)
         const e = 0.6;
         const gx = (this.groundAt(this.x + e, this.z) - this.groundAt(this.x - e, this.z)) / (2 * e);
         const gz = (this.groundAt(this.x, this.z + e) - this.groundAt(this.x, this.z - e)) / (2 * e);
-        this.gradX = gx; this.gradZ = gz;
         a -= G * (gx * fx + gz * fz) * 0.8;
         const latSlope = -G * (gx * rxv + gz * rzv) * 0.5;
 
         vf += a * dt;
         if (inp.throttle === 0 && Math.abs(vf) < 0.15) vf = 0;
 
-        // ---- Seitenführung (begrenzter Grip -> Driften) ----
-        const maxLat = P.gripLat * G * surfGrip;
+        // Seitenführung, Steilkurven geben Zusatz-Grip
+        const maxLat = P.gripLat * G * surfGrip + G * Math.abs(q.bank || 0) * P.bankGrip;
         const want = -vr * P.gripStiff;
-        const latA = Math.max(-maxLat, Math.min(maxLat, want)) + latSlope;
+        const latA = Math.max(-maxLat, Math.min(maxLat, want + latSlope));
         vr += latA * dt;
+        if (Math.abs(vf) < 1 && inp.throttle === 0) vr *= 1 - Math.min(1, 6 * dt);
         this.slip = Math.abs(vr);
 
-        // ---- Gieren (Einspurmodell) ----
         const sp = Math.hypot(vf, vr);
         const k = Math.min(1, sp / P.vmax);
         const steerAngle = this.steer * (P.steerLow + (P.steerHigh - P.steerLow) * Math.pow(k, 0.7));
-        let targetYaw = -vf * Math.tan(steerAngle) / P.wheelBase; // rechts lenken -> heading sinkt
-        // begrenzt durch Grip
+        let targetYaw = -vf * Math.tan(steerAngle) / P.wheelBase;
         const yawLim = (maxLat * (this.braking ? 1.6 : 1.3)) / Math.max(3, sp);
         targetYaw = Math.max(-yawLim, Math.min(yawLim, targetYaw));
-        // Driftverhalten: hoher Schlupf -> Heck kommt leichter
         const follow = P.yawFollow * (0.45 + 0.55 * surfGrip);
         this.yawRate += (targetYaw - this.yawRate) * Math.min(1, follow * dt);
 
-        // Sprung
         if (inp.jump && this.jumpCd <= 0) {
-          this.vy = P.jumpV + Math.max(0, this.vy);
+          this.vy = P.jumpV + Math.max(0, this.lastSlopeVy || 0);
           this.grounded = false;
+          this.airTime = 0;
           this.jumpCd = P.jumpCooldown;
           this.events.push('jump');
         }
-
         this.vx = fx * vf + rxv * vr;
         this.vz = fz * vf + rzv * vr;
       } else {
-        // ---- In der Luft ----
         this.vy -= G * 1.25 * dt;
         this.vx *= 1 - 0.05 * dt;
         this.vz *= 1 - 0.05 * dt;
@@ -162,23 +155,49 @@
 
       this.heading += this.yawRate * dt;
 
-      // ---- Integration + Boden ----
       const ox = this.x, oz = this.z, oy = this.y;
       this.x += this.vx * dt;
       this.z += this.vz * dt;
-      let ny = this.y + (this.grounded ? 0 : this.vy * dt);
+      const ny = this.y + (this.grounded ? 0 : this.vy * dt);
 
-      // Grenzen der Map
+      // Map-Grenzen (letzte Sicherung)
       const b = T.bounds;
-      if (this.x < b.minX + 2) { this.x = b.minX + 2; this.vx = Math.abs(this.vx) * 0.3; this.events.push('wall'); }
-      if (this.x > b.maxX - 2) { this.x = b.maxX - 2; this.vx = -Math.abs(this.vx) * 0.3; this.events.push('wall'); }
-      if (this.z < b.minZ + 2) { this.z = b.minZ + 2; this.vz = Math.abs(this.vz) * 0.3; this.events.push('wall'); }
-      if (this.z > b.maxZ - 2) { this.z = b.maxZ - 2; this.vz = -Math.abs(this.vz) * 0.3; this.events.push('wall'); }
+      if (this.x < b.minX + 2) { this.x = b.minX + 2; this.vx = Math.abs(this.vx) * 0.3; }
+      if (this.x > b.maxX - 2) { this.x = b.maxX - 2; this.vx = -Math.abs(this.vx) * 0.3; }
+      if (this.z < b.minZ + 2) { this.z = b.minZ + 2; this.vz = Math.abs(this.vz) * 0.3; }
+      if (this.z > b.maxZ - 2) { this.z = b.maxZ - 2; this.vz = -Math.abs(this.vz) * 0.3; }
 
       T.query(this.x, this.z, q);
+
+      // ---- Banden: unendlich hoch -> auch per Sprung nicht zu verlassen ----
+      if (T.walls && Math.abs(q.d) > T.wallLimit) {
+        const s = Math.sign(q.d), i = q.idx;
+        const nx = T.rx[i] * s, nz = T.rz[i] * s;   // zeigt zur Bande
+        const pen = Math.abs(q.d) - T.wallLimit;
+        this.x -= nx * pen; this.z -= nz * pen;
+        const vn = this.vx * nx + this.vz * nz;
+        if (vn > 0) {
+          this.vx -= nx * vn * (1 + P.wallRestitution);
+          this.vz -= nz * vn * (1 + P.wallRestitution);
+          // Reibung entlang der Bande
+          const f = Math.min(0.35, vn * 0.03);
+          this.vx *= 1 - f; this.vz *= 1 - f;
+          // Auto richtet sich an der Bande aus statt kleben zu bleiben
+          const th = Math.atan2(T.tx[i], T.tz[i]);
+          let dh = th - this.heading;
+          while (dh > Math.PI) dh -= 2 * Math.PI;
+          while (dh < -Math.PI) dh += 2 * Math.PI;
+          if (Math.abs(dh) < Math.PI / 2) this.heading += dh * Math.min(1, vn * 0.04);
+          this.yawRate *= 0.6;
+          if (vn > 6) this.events.push('wallhit');
+          else if (this.wallT <= 0 && this.speed > 5) this.events.push('scrape');
+          this.wallT = 0.12;
+        }
+        T.query(this.x, this.z, q);
+      }
       let gy = q.y;
 
-      // Stufe zu hoch (z.B. Rampenseite / Rampenkante rückwärts) -> wie Wand
+      // Stufe zu hoch -> wie Wand
       const refY = this.grounded ? oy : ny;
       if (gy - refY > 0.55) {
         this.x = ox; this.z = oz;
@@ -187,26 +206,24 @@
         this.vx -= s2 * vfo * 1.3; this.vz -= c2 * vfo * 1.3;
         T.query(this.x, this.z, q);
         gy = q.y;
-        this.events.push('wall');
+        this.events.push('wallhit');
       }
 
       if (this.grounded) {
-        // Boden bleibt unter dem Auto, außer er fällt weg (Kante / Kuppe)
-        // vertikale Geschwindigkeit aus Steigung
-        const e = 0.6;
-        const gx = (this.groundAt(this.x + e, this.z) - this.groundAt(this.x - e, this.z)) / (2 * e);
-        const gz = (this.groundAt(this.x, this.z + e) - this.groundAt(this.x, this.z - e)) / (2 * e);
-        const slopeVy = gx * this.vx + gz * this.vz;
-        if (gy < oy - 0.25 - Math.max(0, -slopeVy) * dt * 1.5) {
-          // Boden fällt weg -> Flug, mit Steiggeschwindigkeit der Rampe
+        // Abheben, wenn der Boden schneller wegfällt als die ballistische Flugbahn
+        // (Rampenkante, Kuppe, Sprunghügel) -> physikalisch korrekte Sprünge
+        const vy0 = this.lastSlopeVy || 0;
+        const ballistic = oy + vy0 * dt - 0.5 * G * 1.25 * dt * dt;
+        if (gy < ballistic - 0.012 && this.speed > 3) {
           this.grounded = false;
-          this.vy = this.lastSlopeVy || 0;
+          this.vy = vy0;
           this.airTime = 0;
-          this.y = oy + this.vy * dt;
+          this.y = ballistic;
         } else {
+          const vyNow = Math.max(-15, Math.min(15, (gy - oy) / dt));
           this.y = gy;
-          this.vy = slopeVy;
-          this.lastSlopeVy = slopeVy;
+          this.vy = vyNow;
+          this.lastSlopeVy = vyNow;
         }
       } else {
         this.y = ny;
@@ -214,8 +231,19 @@
           const impact = -this.vy;
           this.y = gy;
           this.grounded = true;
+          this.lastAir = this.airTime;
           if (this.airTime > 0.25 && impact > 3) {
-            this.events.push(impact > 8 ? 'land_hard' : 'land');
+            // Perfekte Landung: Auto zeigt in Flugrichtung -> kleiner Boost
+            const sp = Math.hypot(this.vx, this.vz);
+            const s3 = Math.sin(this.heading), c3 = Math.cos(this.heading);
+            const align = sp > 4 ? (this.vx * s3 + this.vz * c3) / sp : 0;
+            if (this.airTime > 0.45 && align > 0.97 && Math.abs(this.steer) < 0.6) {
+              this.events.push('perfect');
+              this.boostT = Math.max(this.boostT, 0.45);
+              this.vx *= 1.05; this.vz *= 1.05;
+            } else {
+              this.events.push(impact > 8 ? 'land_hard' : 'land');
+            }
             this.bounceV -= Math.min(6, impact * 0.5);
           }
           this.vy = 0;
@@ -229,25 +257,32 @@
       this.groundY = q.y;
       this.onRoad = q.onRoad;
       this.speed = Math.hypot(this.vx, this.vz);
-      const s3 = Math.sin(this.heading), c3 = Math.cos(this.heading);
-      this.fwdSpeed = this.vx * s3 + this.vz * c3;
+      const s4 = Math.sin(this.heading), c4 = Math.cos(this.heading);
+      this.fwdSpeed = this.vx * s4 + this.vz * c4;
       this.wheelSpin += this.fwdSpeed * dt / 0.38;
 
-      if (this.grounded && q.onRoad && Math.abs(q.d) < T.hw) {
-        this.lastSafe = q.idx;
+      // Boost-Pads
+      if (this.grounded && this.boostCd <= 0) {
+        for (const bp of T.boostInfo) {
+          let k = q.idx - bp.start; if (k < 0) k += T.N;
+          if (k <= bp.len && Math.abs(q.d - bp.lat) < 1.9) {
+            this.boostT = P.boostTime; this.boostCd = 0.5;
+            this.events.push('boost');
+            break;
+          }
+        }
       }
-      // weit weg oder heruntergefallen -> automatisch zurücksetzen
-      if (!q.onRoad && Math.abs(q.d) > T.hw + 30) this.offTimer += dt; else this.offTimer = 0;
-      if (this.offTimer > 2.5 || this.y < -30) this.respawn();
 
-      // Falsche Richtung
+      if (this.grounded && Math.abs(q.d) < T.hw) this.lastSafe = q.idx;
+      if (!T.walls && Math.abs(q.d) > T.hw + 30) this.offTimer += dt; else this.offTimer = 0;
+      if (this.offTimer > 2.5 || this.y < -30 || this.y < (T.def.base || 0) - 5 && T.def.deck) this.respawn();
+
       const along = this.vx * T.tx[q.idx] + this.vz * T.tz[q.idx];
       if (along < -4 && q.onRoad) this.wrongWay += dt; else this.wrongWay = Math.max(0, this.wrongWay - dt * 2);
 
       this.updateVisual(dt);
     }
 
-    // Karosserie folgt dem Boden (Nicken/Wanken), Feder-Wippen
     updateVisual(dt) {
       let tp = 0, tr = 0;
       const sh = Math.sin(this.heading), ch = Math.cos(this.heading);
@@ -257,24 +292,19 @@
         const hb = this.groundAt(this.x - sh * L, this.z - ch * L);
         const hr = this.groundAt(this.x - ch * W, this.z + sh * W);
         const hl = this.groundAt(this.x + ch * W, this.z - sh * W);
-        tp = Math.atan2(hb - hf, 2 * L);  // positiv = Nase hoch? (rotation.x negativ hebt Nase) -> wir nutzen -tp in Darstellung
-        tr = Math.atan2(hl - hr, 2 * W);
-        tp = Math.max(-0.7, Math.min(0.7, tp));
-        tr = Math.max(-0.7, Math.min(0.7, tr));
+        tp = Math.max(-0.7, Math.min(0.7, Math.atan2(hb - hf, 2 * L)));
+        tr = Math.max(-0.7, Math.min(0.7, Math.atan2(hl - hr, 2 * W)));
       } else {
-        // in der Luft: Nase folgt der Flugbahn leicht
         tp = Math.max(-0.5, Math.min(0.5, -Math.atan2(this.vy, Math.max(4, this.speed)) * 0.6));
         tr = this.roll * 0.98;
       }
       const k = Math.min(1, (this.grounded ? 14 : 3) * dt);
       this.pitch += (tp - this.pitch) * k;
       this.roll += (tr - this.roll) * k;
-      // Gewichtsverlagerung (Karosserie relativ zum Chassis)
-      const accelPitch = (this.throttle > 0 ? 0.05 : 0) - (this.braking ? 0.07 : 0);
+      const accelPitch = (this.throttle > 0 ? 0.05 : 0) - (this.braking ? 0.07 : 0) + (this.boostT > 0 ? 0.04 : 0);
       const latRoll = Math.max(-0.12, Math.min(0.12, this.yawRate * this.speed * 0.006));
       this.bodyPitch += (accelPitch - this.bodyPitch) * Math.min(1, 8 * dt);
       this.bodyRoll += (latRoll - this.bodyRoll) * Math.min(1, 8 * dt);
-      // Feder
       this.bounceV += (-this.bounce * 160 - this.bounceV * 12) * dt;
       this.bounce += this.bounceV * dt;
       this.bounce = Math.max(-0.25, Math.min(0.25, this.bounce));
@@ -282,7 +312,6 @@
   }
   RC.Car = Car;
 
-  // Einfache Kollision zweier Autos (Kreise)
   RC.collideCars = function (a, b) {
     const dx = b.x - a.x, dz = b.z - a.z;
     if (Math.abs(a.y - b.y) > 1.2) return false;
@@ -298,7 +327,6 @@
     return true;
   };
 
-  // Statische Kreis-Hindernisse (Bäume, Gebäude ...)
   RC.collideStatic = function (car, obstacles, grid) {
     const cell = grid.cell;
     const cx = Math.floor(car.x / cell), cz = Math.floor(car.z / cell);
@@ -311,7 +339,7 @@
         const min = o.r + P.radius * 0.8;
         const d2 = dx * dx + dz * dz;
         if (d2 >= min * min) continue;
-        if (o.h !== undefined && car.y > o.y + o.h) continue; // drüber gesprungen
+        if (o.h !== undefined && car.y > o.y + o.h) continue;
         const d = Math.sqrt(d2) || 0.001, nx = dx / d, nz = dz / d;
         car.x = o.x + nx * min; car.z = o.z + nz * min;
         const vn = car.vx * nx + car.vz * nz;

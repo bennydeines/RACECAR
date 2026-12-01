@@ -2,20 +2,17 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
-
   const down = new Set();
-  const pressed = new Set(); // Flanken seit letztem Abholen
+  const pressed = new Set();
 
   const BINDINGS = [
-    { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], jump: ['Space'], reset: ['KeyR'] },
-    { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], jump: ['Enter', 'NumpadEnter'], reset: ['ShiftRight', 'Backspace'] }
+    { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], jump: ['Space'], reset: ['KeyR'], cam: ['KeyC'] },
+    { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], jump: ['Enter', 'NumpadEnter'], reset: ['ShiftRight', 'Backspace'], cam: ['ControlRight', 'Numpad0', 'Period'] }
   ];
   RC.BINDINGS = BINDINGS;
-
   const BLOCK = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Backspace', 'NumpadEnter']);
 
   global.addEventListener('keydown', e => {
-    // In Eingabefeldern nichts abfangen
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (RC.inputCapture && BLOCK.has(e.code)) e.preventDefault();
@@ -29,17 +26,16 @@
   const anyPressed = (codes) => codes.some(c => pressed.has(c));
 
   RC.Input = {
-    // Steuerzustand für Spieler p (0 oder 1)
     read(p, out) {
       const b = BINDINGS[p];
       out = out || {};
       out.throttle = (any(b.up) ? 1 : 0) - (any(b.down) ? 1 : 0);
       out.steer = (any(b.right) ? 1 : 0) - (any(b.left) ? 1 : 0);
-      out.jumpHeld = any(b.jump);
       return out;
     },
     jumpPressed(p) { return anyPressed(BINDINGS[p].jump); },
     resetPressed(p) { return anyPressed(BINDINGS[p].reset); },
+    camPressed(p) { return anyPressed(BINDINGS[p].cam); },
     wasPressed(code) { return pressed.has(code); },
     endFrame() { pressed.clear(); },
     isDown(code) { return down.has(code); }

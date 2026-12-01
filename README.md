@@ -1,7 +1,7 @@
-# RC RUSH 🏎️
+# RC RUSH 🏎️ (v2)
 
-3D RC-Car-Rennspiel im Browser: 4 Strecken, Sprünge, Drift-Physik, Ghost-Bestzeiten und 2-Spieler-Splitscreen.
-Ohne Installation, ohne Build-Tools. Reines HTML/JS mit Three.js.
+3D-RC-Car-Rennspiel im Browser: 8 Strecken × 2 Richtungen, echte Sprünge, Banden, Steilkurven, Boost-Pads,
+Medaillen, Ghost-Bestzeiten und 2-Spieler-Splitscreen. Reines HTML/JS mit Three.js, ohne Build-Tools.
 
 ## Steuerung
 
@@ -10,51 +10,50 @@ Ohne Installation, ohne Build-Tools. Reines HTML/JS mit Three.js.
 | Gas / Bremse / Rückwärts | W / S | ↑ / ↓ |
 | Lenken | A / D | ← / → |
 | Springen | Leertaste | Enter |
-| Zurück auf die Strecke | R | Shift rechts (oder Backspace) |
+| Zurück auf die Strecke | R | Shift rechts |
+| Kamera (Verfolger / Weit / Stoßstange) | C | Strg rechts |
 
-`Esc`/`P` = Pause, `M` = Ton an/aus. **Tipp:** Bremsen und gleichzeitig lenken lässt das Heck kommen (Drift).
+`Esc` = Pause, `M` = Ton an/aus.
 
-## Auf GitHub Pages veröffentlichen (nur Browser, keine Zusatz-App)
+**Tricks:** Bremsen und gleichzeitig lenken = Drift. Wer gerade landet, bekommt einen Speed-Bonus. Springen auf der Rampe = extra hoch.
 
-1. Auf github.com: **New repository**, z. B. `rc-rush`, auf **Public** stellen und anlegen.
-2. Im leeren Repo auf **„uploading an existing file“** klicken.
-3. Die **Inhalte** des entpackten Ordners hineinziehen: `index.html`, `README.md` sowie die Ordner `css`, `js` und `lib`.
-   ⚠️ `index.html` muss im Repo **ganz oben** liegen, nicht in einem Unterordner wie `rcrush/index.html`.
-   Edge und Chrome übernehmen die Ordner beim Hineinziehen.
-4. **Commit changes** klicken.
-5. **Settings → Pages → Branch: `main` / `(root)` → Save.**
-6. Nach 1–2 Minuten ist das Spiel unter `https://<dein-name>.github.io/rc-rush/` erreichbar.
+## Strecken
 
-Lokal geht es auch: `index.html` doppelklicken. Dafür ist eine Internetverbindung nötig, weil Three.js geladen wird.
+| Strecke | Stufe | Besonderheit |
+|---|---|---|
+| Gartenparty | Leicht | Einsteiger-Kurs, Kicker, Boost |
+| Canyon Rush | Mittel | Höhenmeter, 2 große Sprünge |
+| Neon City | Mittel | Nacht, enge Ecken |
+| Stunt-Park | Mittel | **Banden**, 4 Kicker, 4 Sprunghügel, Boosts |
+| Schneepass | Schwer | Wenig Grip, Drift |
+| Herbstwald | Schwer | Serpentinen, kein Meter geradeaus |
+| Kinderzimmer | Schwer | **Banden**, orange Spielzeugbahn auf Bücherstapeln, Steilkurven |
+| Rooftop Run | Extrem | **Banden**, 16–38 m über der Stadt, steile Rampen, Steilkurven |
+
+Jede Strecke gibt es auch **rückwärts**, mit eigener Bestenliste und eigenem Ghost.
+
+**Aus der Map fallen:** Auf Strecken mit Banden ist die Bande physikalisch unendlich hoch. Man kommt also auch per Sprung nicht hinaus.
+Auf offenen Strecken setzt das Spiel das Auto automatisch zurück, wenn es zu weit von der Strecke weg ist. Außerdem begrenzt ein äußerer Zaun die Map.
+
+## Medaillen
+
+Pro Strecke und Richtung gibt es 💎 Autor, 🥇 Gold, 🥈 Silber und 🥉 Bronze.
+Die Gold-Zeit ist die Bestzeit eines Test-Bots (`js/medals.js`). Autor liegt 5 % darunter, Silber 12 % und Bronze 30 % darüber.
+
+## Auf GitHub Pages veröffentlichen (nur Browser)
+
+1. Öffne dein bestehendes Repo (oder lege über **New repository** ein neues an, auf **Public**).
+2. Wähle **Add file → Upload files** und ziehe die **Inhalte** des entpackten Ordners hinein: `index.html`, `README.md`, `css`, `js` und `lib`.
+   Gleichnamige Dateien werden dabei überschrieben. ⚠️ `index.html` muss im Repo **ganz oben** liegen.
+3. Klicke auf **Commit changes**. Falls noch nicht geschehen: **Settings → Pages → Branch `main` / `(root)`**.
+4. Nach 1–2 Minuten ist das Spiel live. Falls die alte Version noch erscheint, mit `Strg+F5` neu laden.
 
 ## Three.js offline / bei blockiertem CDN
 
 Das Spiel lädt Three.js zuerst aus `lib/three.min.js` und danach von jsDelivr bzw. unpkg.
-Blockiert ein Firmennetz das CDN, lade die Datei
-`https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js` herunter und lege sie als `lib/three.min.js` ab.
+Ist das CDN blockiert, lade `https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js` herunter und lege die Datei als `lib/three.min.js` ab.
 
-## Bestzeiten & Ghost
+## Eigene Strecke bauen
 
-* Jede gültige Runde landet in der Top-10-Liste der Strecke.
-* Die schnellste Runde wird als **Ghost** gespeichert. Danach fährst du immer gegen deine Bestzeit, inklusive Live-Abstand (grün = schneller).
-* Gespeichert wird im Browser (`localStorage`). Die Zeiten gelten also pro Gerät und pro Browser.
-* Abkürzen zählt nicht: Die Strecke hat Sektoren, die alle durchfahren werden müssen.
-
-## Dateien
-
-```
-index.html      Einstieg + Loader
-css/style.css   Menü & HUD
-js/tracks.js    Streckendaten, Spline, Höhenfeld
-js/car.js       Fahrphysik (Grip, Drift, Sprung, Kollision)
-js/race.js      Runden, Sektoren, Ghost, Bestenliste
-js/world.js     3D-Welt je Thema (Garten, Wüste, Stadt, Schnee)
-js/carmodel.js  RC-Buggy-Modell
-js/effects.js   Staub, Rauch, Bremsspuren
-js/game.js      Spielablauf, Kameras, Splitscreen, HUD, Minimap
-js/ui.js        Menü, Pause, Ergebnis
-js/input.js     Tastatur (2 Spieler)
-js/audio.js     Synthetischer Sound (WebAudio)
-```
-
-Physik-Tuning steht in `js/car.js` unter `RC.CAR_PARAMS`, also Grip, Lenkung, Endgeschwindigkeit und Sprunghöhe.
+Die Strecken stehen in `js/tracks.js` unter `RC.TRACK_DEFS`. Punkte werden als `[x, z, höhe]` angegeben. Zusätzlich gibt es `ramps`, `humps`, `boosts`,
+`walls: true` (Banden), `deck: true` (Bahn auf Stützen) und `bank` (Steilkurven). Wichtig: Teile der Strecke müssen mindestens etwa 25 m Abstand zueinander haben.

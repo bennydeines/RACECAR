@@ -4,20 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RC RUSH – RC-Car Racing</title>
-  <meta name="description" content="3D RC-Car Rennspiel im Browser: 4 Strecken, Sprünge, Ghost-Bestzeiten und 2-Spieler-Splitscreen.">
-  <link rel="stylesheet" href="css/style.css">
+  <meta name="description" content="3D RC-Car Rennspiel im Browser: 8 Strecken, Sprünge, Banden, Boost-Pads, Medaillen, Ghost-Bestzeiten und 2-Spieler-Splitscreen.">
+  <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body>
   <canvas id="game"></canvas>
   <div id="hud"></div>
   <canvas id="minimap" width="200" height="200"></canvas>
 
-  <!-- Hauptmenü -->
   <div id="menu" class="overlay hidden">
     <div class="menu-wrap">
       <div class="panel main">
         <div class="logo">RC<span>RUSH</span></div>
-        <div class="sub">RC-Car Racing · Ghost-Zeitfahren · Splitscreen</div>
+        <div class="sub">RC-Car Racing · Ghost-Zeitfahren · Medaillen · Splitscreen</div>
 
         <div class="block">
           <div class="label">Modus</div>
@@ -30,9 +29,10 @@
         <div class="block">
           <div class="label">Strecke</div>
           <div class="tracks" id="trackList"></div>
+          <div class="tdesc" id="tdesc"></div>
         </div>
 
-        <div class="block two">
+        <div class="block three">
           <div>
             <div class="label">Runden</div>
             <div class="seg" id="lapSeg">
@@ -43,7 +43,14 @@
             </div>
           </div>
           <div>
-            <div class="label">Ghost (Bestzeit)</div>
+            <div class="label">Richtung</div>
+            <div class="seg" id="dirSeg">
+              <button data-v="0" class="on">Normal</button>
+              <button data-v="1" title="Strecke rückwärts – eigene Bestenliste">Rückwärts</button>
+            </div>
+          </div>
+          <div>
+            <div class="label">Ghost</div>
             <div class="seg" id="ghostSeg">
               <button data-v="1" class="on">An</button>
               <button data-v="0">Aus</button>
@@ -66,7 +73,9 @@
       </div>
 
       <div class="panel side">
-        <div class="label">Bestenliste · <span id="lbName"></span></div>
+        <div class="label">Medaillen</div>
+        <div class="medals" id="medalRow"></div>
+        <div class="label mt">Bestenliste · <span id="lbName"></span></div>
         <ol id="leaderboard" class="lb"></ol>
         <div class="ghostinfo" id="ghostInfo"></div>
         <button id="clearBtn" class="small ghostbtn">Zeiten dieser Strecke löschen</button>
@@ -77,13 +86,13 @@
           <tr><td>Fahren</td><td><span class="kbd">W A S D</span></td><td><span class="kbd">↑ ← ↓ →</span></td></tr>
           <tr><td>Springen</td><td><span class="kbd">Leertaste</span></td><td><span class="kbd">Enter</span></td></tr>
           <tr><td>Zurücksetzen</td><td><span class="kbd">R</span></td><td><span class="kbd">⇧ rechts</span></td></tr>
+          <tr><td>Kamera</td><td><span class="kbd">C</span></td><td><span class="kbd">Strg rechts</span></td></tr>
         </table>
-        <div class="hint"><span class="kbd">Esc</span> Pause · <span class="kbd">M</span> Ton an/aus · Bremsen + Lenken = Drift</div>
+        <div class="hint"><span class="kbd">Esc</span> Pause · <span class="kbd">M</span> Ton · Bremsen + Lenken = Drift · Gerade landen = Speed-Bonus · Auf der Rampe springen = extra hoch</div>
       </div>
     </div>
   </div>
 
-  <!-- Pause -->
   <div id="pause" class="overlay dim hidden">
     <div class="panel center">
       <div class="title">PAUSE</div>
@@ -93,7 +102,6 @@
     </div>
   </div>
 
-  <!-- Ergebnis -->
   <div id="results" class="overlay dim hidden">
     <div class="panel center wide">
       <div class="title" id="resTitle">ZIEL</div>
@@ -106,7 +114,6 @@
     </div>
   </div>
 
-  <!-- Laden / Fehler -->
   <div id="loading" class="overlay">
     <div class="panel center">
       <div class="logo">RC<span>RUSH</span></div>
@@ -115,30 +122,28 @@
   </div>
 
   <script>
-    // Three.js laden: zuerst lokal (lib/three.min.js), sonst CDN. Danach Spielskripte.
     (function () {
+      var V = '?v=2';
       var sources = [
         'lib/three.min.js',
         'https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js',
         'https://unpkg.com/three@0.158.0/build/three.min.js'
       ];
-      var gameScripts = ['js/tracks.js', 'js/car.js', 'js/race.js', 'js/input.js', 'js/audio.js',
+      var gameScripts = ['js/tracks.js', 'js/car.js', 'js/race.js', 'js/medals.js', 'js/input.js', 'js/audio.js',
         'js/world.js', 'js/carmodel.js', 'js/effects.js', 'js/game.js', 'js/ui.js'];
       function load(src, ok, fail) {
         var s = document.createElement('script');
         s.src = src; s.onload = ok; s.onerror = fail;
         document.head.appendChild(s);
       }
-      function fail(msg) {
-        document.getElementById('loadMsg').innerHTML = msg;
-      }
+      function fail(msg) { document.getElementById('loadMsg').innerHTML = msg; }
       function loadGame(i) {
         if (i >= gameScripts.length) {
           try { RC.UI.boot(); }
           catch (e) { console.error(e); fail('Fehler beim Start: ' + e.message + '<br><small>Details in der Browser-Konsole (F12).</small>'); }
           return;
         }
-        load(gameScripts[i] + '?v=1', function () { loadGame(i + 1); }, function () { fail('Datei fehlt: ' + gameScripts[i]); });
+        load(gameScripts[i] + V, function () { loadGame(i + 1); }, function () { fail('Datei fehlt: ' + gameScripts[i]); });
       }
       function tryThree(i) {
         if (window.THREE) return loadGame(0);
