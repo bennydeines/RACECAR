@@ -1,0 +1,3 @@
+Optional: Hier three.min.js (Version 0.158.0) ablegen, falls das CDN blockiert ist.
+Download: https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js
+Ohne diese Datei laedt das Spiel Three.js automatisch aus dem Internet.
