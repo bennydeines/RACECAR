@@ -2,6 +2,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
+  (RC.FILES = RC.FILES || {})['effects'] = 3;
 
   RC.createEffects = function (scene, track) {
     const MAX = 320;

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RC RUSH – RC-Car Racing</title>
   <meta name="description" content="3D RC-Car Rennspiel im Browser: 8 Strecken, Sprünge, Banden, Boost-Pads, Medaillen, Ghost-Bestzeiten und 2-Spieler-Splitscreen.">
-  <link rel="stylesheet" href="css/style.css?v=2">
+  <link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -123,7 +123,7 @@
 
   <script>
     (function () {
-      var V = '?v=2';
+      var V = '?v=3';
       var sources = [
         'lib/three.min.js',
         'https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js',
@@ -139,6 +139,16 @@
       function fail(msg) { document.getElementById('loadMsg').innerHTML = msg; }
       function loadGame(i) {
         if (i >= gameScripts.length) {
+          // Versions-Check: findet Dateien, die auf GitHub nicht überschrieben wurden
+          var old = [];
+          gameScripts.forEach(function (f) {
+            var n = f.replace('js/', '').replace('.js', '');
+            if (!window.RC || !RC.FILES || RC.FILES[n] !== 3) old.push(f);
+          });
+          if (old.length) {
+            return fail('Veraltete oder fehlende Dateien auf dem Server:<br><b>' + old.join('<br>') + '</b>' +
+              '<br><small>Diese Dateien aus dem neuen ZIP erneut hochladen, 2 Min. warten, dann Strg+F5.</small>');
+          }
           try { RC.UI.boot(); }
           catch (e) { console.error(e); fail('Fehler beim Start: ' + e.message + '<br><small>Details in der Browser-Konsole (F12).</small>'); }
           return;

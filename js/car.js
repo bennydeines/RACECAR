@@ -4,6 +4,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
+  (RC.FILES = RC.FILES || {})['car'] = 3;
 
   const G = 9.81;
   const P = RC.CAR_PARAMS = {

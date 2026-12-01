@@ -2,6 +2,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
+  (RC.FILES = RC.FILES || {})['carmodel'] = 3;
 
   RC.CAR_COLORS = [
     { name: 'Racing Gelb', hex: 0xffc20e }, { name: 'Guards Rot', hex: 0xe0262b },

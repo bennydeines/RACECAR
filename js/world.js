@@ -2,6 +2,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
+  (RC.FILES = RC.FILES || {})['world'] = 3;
 
   const THEMES = {
     garden: {

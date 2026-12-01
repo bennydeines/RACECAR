@@ -2,6 +2,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
+  (RC.FILES = RC.FILES || {})['ui'] = 3;
   const $ = (id) => document.getElementById(id);
 
   const SETTINGS_KEY = 'rcrush_settings_v2';

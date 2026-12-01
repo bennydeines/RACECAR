@@ -2,6 +2,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
+  (RC.FILES = RC.FILES || {})['audio'] = 3;
   let ctx = null, master = null, noiseBuf = null;
   let muted = false;
   try { muted = global.localStorage.getItem('rcrush_muted') === '1'; } catch (e) { /* */ }

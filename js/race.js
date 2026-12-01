@@ -2,6 +2,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
+  (RC.FILES = RC.FILES || {})['race'] = 3;
 
   class LapTracker {
     constructor(track, sectors) { this.T = track; this.S = sectors || 12; this.reset(); }

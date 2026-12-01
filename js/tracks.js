@@ -10,6 +10,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
+  (RC.FILES = RC.FILES || {})['tracks'] = 3;
 
   RC.DIFF = ['Leicht', 'Mittel', 'Schwer', 'Extrem'];
 

@@ -5,6 +5,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
+  (RC.FILES = RC.FILES || {})['medals'] = 3;
   RC.MEDALS = {
     'garten': 27.6,
     'garten@r': 27.9,

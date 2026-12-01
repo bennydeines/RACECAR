@@ -2,6 +2,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
+  (RC.FILES = RC.FILES || {})['game'] = 3;
   const PHYS_DT = 1 / 120;
   const REDUCED = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const CAM_NAMES = ['Verfolger', 'Weit', 'Stoßstange'];
