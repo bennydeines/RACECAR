@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
-  (RC.FILES = RC.FILES || {})['race'] = 3;
+  (RC.FILES = RC.FILES || {})['race'] = 4;
 
   class LapTracker {
     constructor(track, sectors) { this.T = track; this.S = sectors || 12; this.reset(); }
@@ -104,19 +104,24 @@
   RC.GhostPlayer = GhostPlayer;
 
   // ---------------------------------------------------------------------------
-  // Speicher (localStorage) – pro Strecke + Richtung (key)
+  // Speicher: einmal aus localStorage lesen, danach aus dem Arbeitsspeicher.
+  // (v3 hat das pro Bild neu gelesen + geparst -> Ruckler, sobald ein Ghost existierte)
   // ---------------------------------------------------------------------------
   const PREFIX = 'rcrush_v1_';
-  const mem = {};
+  const cache = {};
   function load(key) {
+    if (cache[key]) return cache[key];
+    let d = null;
     try {
       const s = global.localStorage && global.localStorage.getItem(PREFIX + key);
-      if (s) return JSON.parse(s);
+      if (s) d = JSON.parse(s);
     } catch (e) { /* */ }
-    return mem[key] || { top: [], ghost: null };
+    if (!d || !Array.isArray(d.top)) d = { top: [], ghost: null };
+    cache[key] = d;
+    return d;
   }
   function save(key, data) {
-    mem[key] = data;
+    cache[key] = data;
     try { global.localStorage && global.localStorage.setItem(PREFIX + key, JSON.stringify(data)); }
     catch (e) {
       try { global.localStorage.setItem(PREFIX + key, JSON.stringify({ top: data.top, ghost: null })); } catch (e2) { /* */ }
@@ -125,24 +130,21 @@
   RC.Records = {
     get: load,
     best(key) { const d = load(key); return d.top.length ? d.top[0].t : null; },
-    submit(key, time, name, color, frames) {
+    submit(key, time, name, color, frames, car) {
       const d = load(key);
-      const entry = { t: Math.round(time * 1000) / 1000, name: name, date: new Date().toISOString().slice(0, 10) };
+      const entry = { t: Math.round(time * 1000) / 1000, name: name, car: car || 'buggy', date: new Date().toISOString().slice(0, 10) };
       d.top.push(entry);
       d.top.sort((a, b) => a.t - b.t);
       d.top = d.top.slice(0, 10);
       const rank = d.top.indexOf(entry);
       const newBest = rank === 0;
-      if (newBest && frames && frames.length > RC.GHOST_STRIDE * 2) d.ghost = { time: entry.t, frames: frames, color: color, name: name };
+      if (newBest && frames && frames.length > RC.GHOST_STRIDE * 2) d.ghost = { time: entry.t, frames: frames, color: color, name: name, car: car || 'buggy' };
       save(key, d);
       return { rank: rank, newBest: newBest };
     },
     clear(key) { save(key, { top: [], ghost: null }); }
   };
 
-  // ---------------------------------------------------------------------------
-  // Medaillen (Trackmania-Style). Zeiten aus Bot-Simulation abgeleitet (medals.js)
-  // ---------------------------------------------------------------------------
   RC.MEDAL_NAMES = ['Autor', 'Gold', 'Silber', 'Bronze'];
   RC.MEDAL_ICONS = ['💎', '🥇', '🥈', '🥉'];
   RC.medalTimes = function (key) {
@@ -150,7 +152,6 @@
     if (!m) return null;
     return [m * 0.95, m * 1.0, m * 1.12, m * 1.3].map(t => Math.round(t * 10) / 10);
   };
-  // 0=Autor,1=Gold,2=Silber,3=Bronze, -1=keine
   RC.medalFor = function (key, time) {
     const mt = RC.medalTimes(key);
     if (!mt || time === null || time === undefined) return -1;

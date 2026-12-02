@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
-  (RC.FILES = RC.FILES || {})['audio'] = 3;
+  (RC.FILES = RC.FILES || {})['audio'] = 4;
   let ctx = null, master = null, noiseBuf = null;
   let muted = false;
   try { muted = global.localStorage.getItem('rcrush_muted') === '1'; } catch (e) { /* */ }
@@ -41,29 +41,36 @@
       this.skidGain = ctx.createGain(); this.skidGain.gain.value = 0;
       this.skid.connect(bp); bp.connect(this.skidGain); this.skidGain.connect(dest);
       this.skid.start();
-      // Fahrtwind (in der Luft / Boost)
       this.wind = ctx.createBufferSource(); this.wind.buffer = noiseBuf; this.wind.loop = true;
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
       this.windGain = ctx.createGain(); this.windGain.gain.value = 0;
       this.wind.connect(lp); lp.connect(this.windGain); this.windGain.connect(dest);
       this.wind.start();
+      this.last = { f: 0, g: 0, sk: 0, w: 0 };
     }
     update(speed, throttle, slip, grounded, onRoad, boost) {
       if (!this.ok) return;
-      const t = ctx.currentTime;
+      const t = ctx.currentTime, L = this.last;
       const s = Math.min(1.4, Math.abs(speed) / 31);
       const f = 70 + s * 260 + (throttle !== 0 ? 25 : 0) + (grounded ? 0 : 60 * Math.abs(throttle)) + (boost ? 40 : 0);
-      this.o1.frequency.setTargetAtTime(f, t, 0.05);
-      this.o2.frequency.setTargetAtTime(f * 2.01, t, 0.05);
-      this.filter.frequency.setTargetAtTime(500 + s * 2500 + (throttle > 0 ? 600 : 0), t, 0.08);
-      this.out.gain.setTargetAtTime(0.05 + s * 0.11 + (throttle !== 0 ? 0.04 : 0), t, 0.08);
+      // nur bei spürbarer Änderung neu planen (spart Audio-Events)
+      if (Math.abs(f - L.f) > 2) {
+        L.f = f;
+        this.o1.frequency.setTargetAtTime(f, t, 0.05);
+        this.o2.frequency.setTargetAtTime(f * 2.01, t, 0.05);
+        this.filter.frequency.setTargetAtTime(500 + s * 2500 + (throttle > 0 ? 600 : 0), t, 0.08);
+      }
+      const g = 0.05 + s * 0.11 + (throttle !== 0 ? 0.04 : 0);
+      if (Math.abs(g - L.g) > 0.004) { L.g = g; this.out.gain.setTargetAtTime(g, t, 0.08); }
       const sk = grounded ? Math.max(0, Math.min(1, (slip - 2.5) / 6)) * (onRoad ? 0.22 : 0.07) : 0;
-      this.skidGain.gain.setTargetAtTime(sk, t, 0.05);
-      this.windGain.gain.setTargetAtTime((grounded ? 0 : 0.12 * s) + (boost ? 0.1 : 0), t, 0.1);
+      if (Math.abs(sk - L.sk) > 0.005) { L.sk = sk; this.skidGain.gain.setTargetAtTime(sk, t, 0.05); }
+      const w = (grounded ? 0 : 0.12 * s) + (boost ? 0.1 : 0);
+      if (Math.abs(w - L.w) > 0.005) { L.w = w; this.windGain.gain.setTargetAtTime(w, t, 0.1); }
     }
     silence() {
       if (!this.ok) return;
       const t = ctx.currentTime;
+      this.last = { f: 0, g: 0, sk: 0, w: 0 };
       this.out.gain.setTargetAtTime(0, t, 0.05); this.skidGain.gain.setTargetAtTime(0, t, 0.05); this.windGain.gain.setTargetAtTime(0, t, 0.05);
     }
     stop() {
@@ -85,11 +92,12 @@
     o.connect(g); g.connect(master);
     o.start(t); o.stop(t + dur + 0.02);
   }
-  function noise(dur, freq, vol, type) {
+  function noise(dur, freq, vol, type, slideTo) {
     if (!ctx || muted) return;
     const t = ctx.currentTime;
     const s = ctx.createBufferSource(); s.buffer = noiseBuf;
-    const f = ctx.createBiquadFilter(); f.type = type || 'lowpass'; f.frequency.value = freq || 600;
+    const f = ctx.createBiquadFilter(); f.type = type || 'lowpass'; f.frequency.setValueAtTime(freq || 600, t);
+    if (slideTo) f.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
     const g = ctx.createGain(); g.gain.setValueAtTime(vol || 0.3, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f); f.connect(g); g.connect(master);
     s.start(t); s.stop(t + dur + 0.02);
@@ -113,9 +121,19 @@
     crash() { noise(0.3, 900, 0.45); tone(120, 0.2, 'sawtooth', 0.15, 60); },
     scrape() { noise(0.15, 3000, 0.12, 'bandpass'); },
     boost() { tone(220, 0.45, 'sawtooth', 0.12, 880); noise(0.4, 1500, 0.15); },
+    drift(lvl) { tone(lvl > 1 ? 660 : 520, 0.25, 'sawtooth', 0.1, lvl > 1 ? 1320 : 1040); },
     perfect() { tone(880, 0.1, 'triangle', 0.16); tone(1320, 0.18, 'triangle', 0.16, null, 0.08); },
     cone() { tone(500, 0.08, 'triangle', 0.15, 250); },
     click() { tone(1200, 0.05, 'square', 0.06); },
+    pickup() { [660, 880, 1100].forEach((f, i) => tone(f, 0.08, 'square', 0.08, null, i * 0.05)); },
+    tick() { tone(1500 + Math.random() * 400, 0.03, 'square', 0.04); },
+    ready() { tone(990, 0.12, 'triangle', 0.15); tone(1480, 0.18, 'triangle', 0.15, null, 0.08); },
+    rocket() { noise(0.6, 600, 0.3, 'bandpass', 2500); tone(180, 0.5, 'sawtooth', 0.08, 420); },
+    explode() { noise(0.7, 1200, 0.6, 'lowpass', 120); tone(90, 0.4, 'sine', 0.3, 40); },
+    oil() { noise(0.25, 500, 0.3, 'lowpass', 150); tone(200, 0.2, 'sine', 0.1, 90); },
+    zap() { tone(1800, 0.15, 'sawtooth', 0.1, 300); noise(0.2, 4000, 0.18, 'highpass'); },
+    shield() { [523, 784, 1047].forEach((f, i) => tone(f, 0.35, 'sine', 0.1, null, i * 0.04)); },
+    shieldBreak() { noise(0.3, 3000, 0.25, 'bandpass', 800); tone(700, 0.25, 'triangle', 0.12, 200); },
     finish() { [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, 0.3, 'square', 0.12, null, i * 0.12)); }
   };
 })(window);

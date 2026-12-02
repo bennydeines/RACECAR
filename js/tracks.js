@@ -1,16 +1,16 @@
 /* RC RUSH – Streckendaten + Streckengeometrie (reines JS, kein Three.js)
  * Punkte: [x, z, y] in Metern, geschlossene Schleife.
  * ramps  : Kicker-Rampen  {frac, len, h}
- * humps  : Sprunghügel     {frac, len, h}  (Kuppe -> Auto hebt ab)
- * boosts : Boost-Pads      {frac, lat}     (lat = seitlicher Versatz)
- * walls  : Banden links/rechts -> man kann die Strecke NICHT verlassen
- * deck   : Fahrbahn ist eine Brücke/Bahn über flachem Boden (Kinderzimmer, Dächer)
+ * humps  : Sprunghügel     {frac, len, h}
+ * boosts : Boost-Pads      {frac, lat}
+ * walls  : Banden -> man kann die Strecke NICHT verlassen
+ * deck   : Fahrbahn auf Stützen über flachem Boden
  * bank   : Steilkurven-Faktor (nur mit walls)
  */
 (function (global) {
   'use strict';
   const RC = global.RC = global.RC || {};
-  (RC.FILES = RC.FILES || {})['tracks'] = 3;
+  (RC.FILES = RC.FILES || {})['tracks'] = 4;
 
   RC.DIFF = ['Leicht', 'Mittel', 'Schwer', 'Extrem'];
 
@@ -51,6 +51,17 @@
       boosts: [{ frac: 0.62, lat: 0 }]
     },
     {
+      id: 'stunt', name: 'Stunt-Park', theme: 'construction', diff: 1,
+      desc: 'Baustelle mit Banden: Kicker, Sprunghügel und Boost-Pads. Hier wird geflogen!',
+      width: 15, grip: 0.9, walls: true, wallH: 1.3, bank: 3,
+      points: [
+        [0, -80, 0], [60, -80, 0], [110, -80, 0], [140, -60, 0], [146, -20, 2], [140, 20, 4],
+        [118, 50, 4], [80, 56, 3], [50, 40, 2], [18, 56, 2], [-12, 72, 3], [-52, 76, 4],
+        [-92, 70, 4], [-122, 44, 3], [-128, 4, 2], [-122, -40, 1], [-92, -76, 0], [-46, -82, 0]
+      ],
+      ramps: [], humps: [], boosts: []   // automatisch auf die Geraden verteilt (autoPlaceStunt)
+    },
+    {
       id: 'schnee', name: 'Schneepass', theme: 'snow', diff: 2,
       desc: 'Wenig Grip, viele Höhenmeter. Driften erwünscht.',
       width: 15, grip: 0.68,
@@ -75,19 +86,8 @@
       boosts: [{ frac: 0.965, lat: 0 }]
     },
     {
-      id: 'stunt', name: 'Stunt-Park', theme: 'construction', diff: 1,
-      desc: 'Baustelle mit Banden: Kicker, Sprunghügel und Boost-Pads. Hier wird geflogen!',
-      width: 15, grip: 0.9, walls: true, wallH: 1.3, bank: 3,
-      points: [
-        [0, -80, 0], [60, -80, 0], [110, -80, 0], [140, -60, 0], [146, -20, 2], [140, 20, 4],
-        [118, 50, 4], [80, 56, 3], [50, 40, 2], [18, 56, 2], [-12, 72, 3], [-52, 76, 4],
-        [-92, 70, 4], [-122, 44, 3], [-128, 4, 2], [-122, -40, 1], [-92, -76, 0], [-46, -82, 0]
-      ],
-      ramps: [], humps: [], boosts: []   // werden unten automatisch auf die Geraden verteilt
-    },
-    {
       id: 'zimmer', name: 'Kinderzimmer', theme: 'toyroom', diff: 2,
-      desc: 'Orange Spielzeugbahn: rauf aufs Bett, runter vom Bücherstapel, Steilkurven.',
+      desc: 'Orange Spielzeugbahn: rauf auf die Bücherstapel, Steilkurven, Kicker.',
       width: 12, grip: 1.0, walls: true, wallH: 1.1, deck: true, bank: 4.5,
       points: [
         [0, -70, 0], [50, -70, 0], [86, -56, 3], [98, -22, 7], [82, 8, 10], [48, 14, 12],
@@ -100,7 +100,7 @@
     },
     {
       id: 'dach', name: 'Rooftop Run', theme: 'skyline', diff: 3,
-      desc: 'Nachts 30 m über der Stadt: steile Auf- und Abfahrten, Steilkurven, Glasbanden.',
+      desc: 'Nachts 16–38 m über der Stadt: steile Auf- und Abfahrten, Steilkurven, Glasbanden.',
       width: 13, grip: 1.0, walls: true, wallH: 1.6, deck: true, bank: 5, base: 0,
       points: [
         [0, -100, 20], [60, -100, 20], [110, -86, 24], [136, -50, 30], [132, -6, 36], [100, 20, 38],
@@ -114,10 +114,8 @@
     }
   ];
 
-  // Stunt-Park: Elemente gezielt auf Geraden (per Analyse ermittelt, siehe autoPlace)
   RC.AUTO_STUNT = { id: 'stunt', ramps: 4, humps: 4, boosts: 3 };
 
-  // ---------------------------------------------------------------------------
   function catmull(p0, p1, p2, p3, t) {
     const t2 = t * t, t3 = t2 * t;
     return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
@@ -134,11 +132,8 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   };
-
   RC.trackKey = (id, rev) => id + (rev ? '@r' : '');
 
-  // ---------------------------------------------------------------------------
-  // Strecke bauen. reverse = Rückwärts-Variante (Re-Volt-Style)
   // ---------------------------------------------------------------------------
   RC.buildTrack = function (def, reverse) {
     let P = def.points;
@@ -192,51 +187,40 @@
     }
     for (let i = 0; i < N; i++) {
       const a = (i - 4 + N) % N, b = (i + 4) % N;
-      const h1 = Math.atan2(tx[a], tz[a]), h2 = Math.atan2(tx[b], tz[b]);
-      let dh = h2 - h1;
+      let dh = Math.atan2(tx[b], tz[b]) - Math.atan2(tx[a], tz[a]);
       while (dh > Math.PI) dh -= 2 * Math.PI;
       while (dh < -Math.PI) dh += 2 * Math.PI;
       curv[i] = dh / (8 * step);
     }
-    // Geraden finden (für automatische Platzierung)
     const straightness = new Float32Array(N);
     for (let i = 0; i < N; i++) {
       let m = 0;
       for (let k = -25; k < 45; k++) m = Math.max(m, Math.abs(curv[(i + k + N) % N]));
       straightness[i] = m;
     }
-    // Position (Index) eines Elements: in Rückwärts-Richtung gespiegelt
     const placeIdx = (frac, len) => {
       let f = frac;
       if (reverse) f = 1 - frac - (len || 0) / length;
       return ((Math.round(f * N) % N) + N) % N;
     };
 
-    // Elementlisten (ggf. automatisch)
     let ramps = (def.ramps || []).slice(), humps = (def.humps || []).slice(), boosts = (def.boosts || []).slice();
-    if (def.id === RC.AUTO_STUNT.id && def._auto) { ramps = def._auto.ramps; humps = def._auto.humps; boosts = def._auto.boosts; }
+    if (def._auto) { ramps = def._auto.ramps; humps = def._auto.humps; boosts = def._auto.boosts; }
 
-    // Hügel (symmetrisch)
     const humpInfo = [];
     humps.forEach(hm => {
       const s0 = placeIdx(hm.frac, hm.len), len = Math.round(hm.len / step);
-      for (let k = 0; k <= len; k++) {
-        const u = k / len, s = Math.sin(Math.PI * u);
-        py[(s0 + k) % N] += hm.h * s * s;
-      }
+      for (let k = 0; k <= len; k++) { const s = Math.sin(Math.PI * k / len); py[(s0 + k) % N] += hm.h * s * s; }
       humpInfo.push({ start: s0, len: len, h: hm.h });
     });
-    // Kicker
     const rampInfo = [];
     ramps.forEach(r => {
       const s0 = placeIdx(r.frac, r.len), len = Math.round(r.len / step);
       for (let k = 0; k <= len; k++) pr[(s0 + k) % N] = r.h * Math.pow(k / len, 1.5);
       rampInfo.push({ start: s0, len: len, h: r.h });
     });
-    // Boost-Pads (4 m lang)
     const boostInfo = boosts.map(b => ({ start: placeIdx(b.frac, 4), len: Math.round(4 / step), lat: reverse ? -(b.lat || 0) : (b.lat || 0) }));
 
-    // Steilkurven
     if (def.walls && def.bank) {
       const raw = new Float32Array(N);
       for (let i = 0; i < N; i++) raw[i] = Math.max(-0.32, Math.min(0.32, curv[i] * def.bank));
@@ -245,15 +229,18 @@
         for (let k = -8; k <= 8; k++) s += raw[(i + k + N) % N];
         pb[i] = s / 17;
       }
-      // keine Querneigung auf Rampen/Hügeln/Start
-      const flat = (s0, len) => { for (let k = -6; k <= len + 6; k++) pb[(s0 + k + N) % N] *= 0; };
-      rampInfo.forEach(r => flat(r.start, r.len)); humpInfo.forEach(r => flat(r.start, r.len)); flat(N - 10, 14);
+      const flat = (s0, len) => { for (let k = -6; k <= len + 6; k++) pb[(s0 + k + N) % N] = 0; };
+      rampInfo.forEach(r => flat(r.start, r.len)); humpInfo.forEach(r => flat(r.start, r.len)); flat(N - 34, 40);
     }
 
     const hw = def.width / 2;
     const CURB = 1.3;
+    const EDGE = hw + CURB;
     const walls = !!def.walls;
-    const wallLimit = hw + CURB - 0.7;
+    const wallLimit = EDGE - 0.7;
+    // niedrigste Kante der (evtl. geneigten) Fahrbahn – Gelände bleibt darunter
+    const pyLow = new Float32Array(N);
+    for (let i = 0; i < N; i++) pyLow[i] = walls ? py[i] - EDGE * Math.abs(pb[i]) - 0.6 : py[i];
 
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (let i = 0; i < N; i++) {
@@ -273,7 +260,7 @@
       arr.push(i);
     }
 
-    function nearestIndex(x, z) {
+    function hashNearest(x, z) {
       const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
       let best = -1, bestD = Infinity;
       for (let r = 0; r < 40; r++) {
@@ -283,9 +270,7 @@
             const arr = hash.get(key(cx + ix, cz + iz));
             if (!arr) continue;
             for (let q = 0; q < arr.length; q++) {
-              const i = arr[q];
-              const dx = px[i] - x, dz = pz[i] - z;
-              const d = dx * dx + dz * dz;
+              const i = arr[q], dx = px[i] - x, dz = pz[i] - z, d = dx * dx + dz * dz;
               if (d < bestD) { bestD = d; best = i; }
             }
           }
@@ -293,12 +278,23 @@
         if (best >= 0 && Math.sqrt(bestD) < r * CELL) break;
       }
       if (best < 0) {
-        for (let i = 0; i < N; i++) {
-          const dx = px[i] - x, dz = pz[i] - z, d = dx * dx + dz * dz;
-          if (d < bestD) { bestD = d; best = i; }
-        }
+        for (let i = 0; i < N; i++) { const dx = px[i] - x, dz = pz[i] - z, d = dx * dx + dz * dz; if (d < bestD) { bestD = d; best = i; } }
       }
       return best;
+    }
+    // Schnellweg: vom letzten bekannten Index aus "bergab" laufen (für Autos, ~20x schneller)
+    function nearestIndex(x, z, hint) {
+      if (hint !== undefined && hint >= 0 && hint < N) {
+        let i = hint, dx = px[i] - x, dz = pz[i] - z, d = dx * dx + dz * dz;
+        for (let k = 0; k < 80; k++) {
+          const a = i + 1 === N ? 0 : i + 1, b = i === 0 ? N - 1 : i - 1;
+          let ax = px[a] - x, az = pz[a] - z; const da = ax * ax + az * az;
+          ax = px[b] - x; az = pz[b] - z; const db = ax * ax + az * az;
+          if (da < d && da <= db) { i = a; d = da; } else if (db < d) { i = b; d = db; } else break;
+        }
+        if (d < 400) return i; // innerhalb 20 m: eindeutig (Streckenteile liegen > 49 m auseinander)
+      }
+      return hashNearest(x, z);
     }
 
     const groundBase = def.base || 0;
@@ -330,19 +326,19 @@
       return out;
     }
 
-    // ---- Gelände-Höhenfeld (lazy: wird erst beim ersten Bedarf berechnet) ----
+    // Gelände-Höhenfeld (lazy)
     let hf = null, gw = 0, gh = 0;
     const G = 1;
     function buildHeightfield() {
       let maxRoadY = 0;
-      for (let i = 0; i < N; i++) maxRoadY = Math.max(maxRoadY, Math.abs(py[i]));
+      for (let i = 0; i < N; i++) maxRoadY = Math.max(maxRoadY, Math.abs(pyLow[i]));
       const FALL0 = 8, FALLK = 2.4;
-      const RCAP = hw + CURB + FALL0 + FALLK * (maxRoadY + 3);
+      const RCAP = EDGE + FALL0 + FALLK * (maxRoadY + 3);
       gw = Math.ceil((bounds.maxX - bounds.minX) / G) + 1;
       gh = Math.ceil((bounds.maxZ - bounds.minZ) / G) + 1;
       hf = new Float32Array(gw * gh);
       if (def.deck) { hf.fill(groundBase); return; }
-      const rings = Math.ceil(RCAP / CELL), RCAP2 = RCAP * RCAP, inner = hw + CURB;
+      const rings = Math.ceil(RCAP / CELL), RCAP2 = RCAP * RCAP, inner = EDGE;
       for (let gz = 0; gz < gh; gz++) {
         for (let gx = 0; gx < gw; gx++) {
           const x = bounds.minX + gx * G, z = bounds.minZ + gz * G;
@@ -357,7 +353,7 @@
                 const i = arr[q];
                 const dx = px[i] - x, dz = pz[i] - z, d2 = dx * dx + dz * dz;
                 if (d2 > RCAP2) continue;
-                const dy = py[i] - base;
+                const dy = pyLow[i] - base;
                 const w = 1 - smoothstep((Math.sqrt(d2) - inner) / (FALL0 + FALLK * Math.abs(dy)));
                 if (w <= 0) continue;
                 const w4 = w * w * w * w;
@@ -381,11 +377,10 @@
       return (hf[i0] * (1 - u) + hf[i0 + 1] * u) * (1 - v) + (hf[i0 + gw] * (1 - u) + hf[i0 + gw + 1] * u) * v;
     }
 
-    // Abfrage: Höhe + Infos an Position (x,z)
     const qp = {};
-    function query(x, z, out) {
+    function query(x, z, out, hint) {
       out = out || {};
-      const i = nearestIndex(x, z);
+      const i = nearestIndex(x, z, hint);
       project(i, x, z, qp);
       const a = qp.a, b = qp.b, t = qp.t, d = qp.d, yb = qp.yb, bank = qp.bank;
       const ad = Math.abs(d);
@@ -394,55 +389,79 @@
         if (pr[a] > 0 && pr[b] === 0) ramp = pr[a];
         else ramp = pr[a] + (pr[b] - pr[a]) * t;
       }
-      const edge = hw + CURB;
       let y;
       if (ad <= hw) y = yb + ramp + d * bank;
-      else if (ad <= edge) y = yb + d * bank;
-      else if (walls) y = yb + Math.sign(d) * edge * bank; // hinter der Bande: Fahrbahn gedanklich fortsetzen
+      else if (ad <= EDGE) y = yb + d * bank;
+      else if (walls) y = yb + Math.sign(d) * EDGE * bank;
       else y = terrainAt(x, z);
       out.y = y;
       out.d = d;
       out.idx = (t > 0.5) ? b : a;
-      out.onRoad = walls || ad <= edge;
-      out.onCurb = ad > hw && ad <= edge;
+      out.onRoad = walls || ad <= EDGE;
+      out.onCurb = ad > hw && ad <= EDGE;
       out.ramp = ad <= hw ? ramp : 0;
       out.roadY = yb;
       out.bank = bank;
       return out;
     }
     const tmpQ = {};
-    function height(x, z) { return query(x, z, tmpQ).y; }
+    function height(x, z, hint) { return query(x, z, tmpQ, hint).y; }
+    // Höhe der sichtbaren Geländeoberfläche (für das Terrain-Mesh): immer unter der Fahrbahn
+    const vq = {};
+    function visualGround(x, z) {
+      query(x, z, vq);
+      const ad = Math.abs(vq.d);
+      if (walls) return ad <= EDGE + 3 ? vq.roadY - EDGE * Math.abs(vq.bank) - 0.6 : terrainAt(x, z);
+      return ad <= EDGE + 0.6 ? vq.roadY - 0.15 : terrainAt(x, z);
+    }
 
     const cones = [];
     if (!walls) {
       for (let i = 0; i < N; i += 7) {
         if (Math.abs(curv[i]) > 0.028) {
           const side = curv[i] > 0 ? -1 : 1;
-          const off = (hw + CURB + 1.2) * side;
+          const off = (EDGE + 1.2) * side;
           cones.push({ x: px[i] + rx[i] * off, z: pz[i] + rz[i] * off });
         }
       }
     }
 
+    // Item-Box-Reihen (Item-Chaos): 4 Reihen, nicht auf Rampen / Hügeln / Boosts / Start
+    const blocked = new Uint8Array(N);
+    const block = (s, len, pad) => { for (let k = -pad; k <= len + pad; k++) blocked[(s + k + N) % N] = 1; };
+    rampInfo.forEach(r => block(r.start, r.len, 16)); humpInfo.forEach(r => block(r.start, r.len, 12));
+    boostInfo.forEach(r => block(r.start, r.len, 10)); block(N - 40, 60, 0);
+    const itemRows = [];
+    [0.22, 0.47, 0.7, 0.9].forEach(f => {
+      let best = -1, bestS = Infinity;
+      const c = Math.round(f * N), span = Math.round(0.09 * N);
+      for (let k = -span; k <= span; k += 2) {
+        const i = (c + k + N) % N;
+        if (blocked[i]) continue;
+        const s = straightness[i] + Math.abs(k) / N * 0.05;
+        if (s < bestS) { bestS = s; best = i; }
+      }
+      if (best >= 0) { itemRows.push(best); block(best, 0, 30); }
+    });
+    itemRows.sort((a, b) => a - b);
+
     return {
       def, key: RC.trackKey(def.id, reverse), reverse: !!reverse,
-      N, step, length, hw, CURB, walls, wallLimit, px, pz, py, pr, pb, tx, tz, rx, rz, curv, straightness,
-      rampInfo, humpInfo, boostInfo, bounds, cones, nearestIndex, query, height, baseTerrain, terrainAt,
-      headingAt: i => Math.atan2(tx[i], tz[i])
+      N, step, length, hw, CURB, EDGE, walls, wallLimit, px, pz, py, pr, pb, pyLow, tx, tz, rx, rz, curv, straightness,
+      rampInfo, humpInfo, boostInfo, itemRows, bounds, cones, nearestIndex, query, height, baseTerrain, terrainAt, visualGround,
+      headingAt: i => Math.atan2(tx[i], tz[i]),
+      roadY: (i, off) => py[i] + off * pb[i]
     };
   };
 
-  // Stunt-Park: Rampen / Hügel / Boosts gleichmäßig auf die geradesten Stücke verteilen
   RC.autoPlaceStunt = function () {
     const def = RC.TRACK_DEFS.find(d => d.id === RC.AUTO_STUNT.id);
     if (!def || def._auto) return;
-    def._auto = { ramps: [], humps: [], boosts: [] };
     const T = RC.buildTrack(def, false);
     const N = T.N, used = new Uint8Array(N);
     const free = (s, len) => { for (let k = -18; k < len + 26; k++) if (used[(s + k + N) % N]) return false; return true; };
     const mark = (s, len) => { for (let k = 0; k < len; k++) used[(s + k) % N] = 1; };
-    // Start/Ziel freihalten
-    mark(N - 25, 45);
+    mark(N - 40, 60);
     const cand = [];
     for (let i = 0; i < N; i += 2) cand.push(i);
     cand.sort((a, b) => T.straightness[a] - T.straightness[b]);
@@ -453,18 +472,13 @@
       }
       return null;
     };
-    const order = [];
+    const auto = { ramps: [], humps: [], boosts: [] };
     for (let k = 0; k < Math.max(RC.AUTO_STUNT.ramps, RC.AUTO_STUNT.humps); k++) {
-      if (k < RC.AUTO_STUNT.ramps) order.push('r');
-      if (k < RC.AUTO_STUNT.humps) order.push('h');
+      if (k < RC.AUTO_STUNT.ramps) { const f = pick(14, 0.02); if (f !== null) auto.ramps.push({ frac: f, len: 13, h: 1.8 }); }
+      if (k < RC.AUTO_STUNT.humps) { const f = pick(14, 0.03); if (f !== null) auto.humps.push({ frac: f, len: 11, h: 1.2 }); }
     }
-    order.forEach(t => {
-      if (t === 'r') { const f = pick(14, 0.02); if (f !== null) def._auto.ramps.push({ frac: f, len: 13, h: 1.8 }); }
-      else { const f = pick(14, 0.03); if (f !== null) def._auto.humps.push({ frac: f, len: 11, h: 1.2 }); }
-    });
     const lats = [0, -4, 4];
-    for (let k = 0; k < RC.AUTO_STUNT.boosts; k++) {
-      const f = pick(6, 0.035); if (f !== null) def._auto.boosts.push({ frac: f, lat: lats[k % 3] });
-    }
+    for (let k = 0; k < RC.AUTO_STUNT.boosts; k++) { const f = pick(6, 0.035); if (f !== null) auto.boosts.push({ frac: f, lat: lats[k % 3] }); }
+    def._auto = auto;
   };
 })(typeof window !== 'undefined' ? window : globalThis);
